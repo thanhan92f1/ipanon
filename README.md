@@ -15,6 +15,17 @@ The IPv4 mapping is bit-for-bit compatible with the original Crypto-PAn
 reference implementation: the test suite checks the published sample-trace
 vectors. IPv6 uses the same construction over all 128 bits.
 
+The 70 reference pairs hard-coded in `tests/test_core.c` were re-typed, so
+the [Reference vectors](.github/workflows/reference-vectors.yml) workflow
+checks them against the original data: it downloads `sample_trace_raw` and
+`sample_trace_sanitized` from the Crypto-PAn 1.0 reference distribution (the
+author's original archive when it is reachable, otherwise two independent
+public copies at pinned commits, which must be byte-identical), extracts the
+address pairs, and requires that ipanon reproduces every pair with the sample
+key and that every hard-coded pair occurs in the files. All 70 distinct
+pairs match. The sample files are not redistributed here because their
+licence is not stated.
+
 ## Why prefix-preserving?
 
 A plain hash or random renumbering hides addresses but also destroys the
