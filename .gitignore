@@ -1,0 +1,9 @@
+/build/
+/build-*/
+/dist/
+*.o
+*.obj
+*.exe
+/ipanon
+/test_core
+/test_text
