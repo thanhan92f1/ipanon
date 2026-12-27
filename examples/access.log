@@ -1,0 +1,13 @@
+192.0.2.10 - - [27/Dec/2026:10:00:01 +0000] "GET / HTTP/1.1" 200 612 "-" "curl/8.5.0"
+192.0.2.11 - - [27/Dec/2026:10:00:02 +0000] "GET /index.html HTTP/1.1" 200 612 "-" "Mozilla/5.0"
+198.51.100.23 - alice [27/Dec/2026:10:00:03 +0000] "POST /login HTTP/1.1" 302 0 "https://www.example.com/" "Mozilla/5.0"
+2001:db8::17 - - [27/Dec/2026:10:00:04 +0000] "GET /favicon.ico HTTP/2.0" 404 153 "-" "Mozilla/5.0"
+2001:db8:0:1::42 - - [27/Dec/2026:10:00:05 +0000] "GET /api/v1/items?id=7 HTTP/2.0" 200 1043 "-" "python-requests/2.32"
+203.0.113.200 - - [27/Dec/2026:10:00:06 +0000] "GET /robots.txt HTTP/1.1" 200 26 "-" "ExampleBot/1.0"
+192.0.2.10 - - [27/Dec/2026:10:00:06 +0000] "GET /about HTTP/1.1" 200 2048 "-" "curl/8.5.0"
+Dec 27 10:00:07 web01 sshd[2412]: Failed password for invalid user admin from 203.0.113.77 port 52144 ssh2
+Dec 27 10:00:08 web01 sshd[2413]: Accepted publickey for deploy from 2001:db8:ffff::9 port 40022 ssh2
+Dec 27 10:00:09 web01 kernel: [UFW BLOCK] IN=eth0 OUT= SRC=198.51.100.99 DST=192.0.2.1 PROTO=TCP SPT=40000 DPT=22
+Dec 27 10:00:10 web01 nginx: upstream timed out, client: 192.0.2.11, server: www.example.com, upstream: "http://[2001:db8::80]:8080/"
+[Sun Dec 27 10:00:11.123456 2026] [proxy:error] [pid 1234] [client 198.51.100.23:51234] AH00898: Error reading from remote server
+Dec 27 10:00:12 web01 app[99]: request forwarded for ::ffff:192.0.2.10 by proxy 10.0.0.5

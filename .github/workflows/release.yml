@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - Makefile
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # Pull requests that touch this workflow build everything but publish nothing.
+      VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+      - name: Check that the tag matches IPANON_VERSION
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          grep -F "#define IPANON_VERSION \"${VERSION#v}\"" include/ipanon.h
+      - name: Test natively
+        run: make check CFLAGS="-O2 -Werror"
+      - name: Cross-compile and package
+        run: |
+          set -euo pipefail
+          mkdir -p dist build
+          # zig target : release name : extra linker flags
+          for spec in \
+            "x86_64-linux-musl:linux_amd64:-static" \
+            "aarch64-linux-musl:linux_arm64:-static" \
+            "x86_64-macos:darwin_amd64:" \
+            "aarch64-macos:darwin_arm64:" \
+            "x86_64-windows-gnu:windows_amd64:"; do
+            target="${spec%%:*}"
+            rest="${spec#*:}"
+            name="${rest%%:*}"
+            ldflags="${rest#*:}"
+            exe=""
+            case "$name" in windows_*) exe=".exe" ;; esac
+            pkg="ipanon_${VERSION}_${name}"
+            make clean
+            make "ipanon$exe" CC="zig cc -target $target" CFLAGS="-O2 -Werror" LDFLAGS="$ldflags" EXE="$exe"
+            mkdir -p "build/$pkg"
+            mv "ipanon$exe" "build/$pkg/"
+            cp README.md LICENSE CHANGELOG.md include/ipanon.h "build/$pkg/"
+            file "build/$pkg/ipanon$exe"
+            if [ -n "$exe" ]; then
+              (cd build && zip -qr "../dist/$pkg.zip" "$pkg")
+            else
+              tar -C build -czf "dist/$pkg.tar.gz" "$pkg"
+            fi
+          done
+          git archive --format=tar.gz --prefix="ipanon-${VERSION}/" -o "dist/ipanon-${VERSION}-src.tar.gz" HEAD
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Check binary formats
+        run: |
+          set -euo pipefail
+          file "build/ipanon_${VERSION}_linux_amd64/ipanon" | grep -E 'ELF 64-bit.*x86-64.*static'
+          file "build/ipanon_${VERSION}_linux_arm64/ipanon" | grep -E 'ELF 64-bit.*aarch64.*static'
+          file "build/ipanon_${VERSION}_darwin_amd64/ipanon" | grep -E 'Mach-O 64-bit.*x86_64'
+          file "build/ipanon_${VERSION}_darwin_arm64/ipanon" | grep -E 'Mach-O 64-bit.*arm64'
+          file "build/ipanon_${VERSION}_windows_amd64/ipanon.exe" | grep -E 'PE32\+.*x86-64'
+      - name: Smoke test the static linux/amd64 binary
+        run: |
+          set -euo pipefail
+          bin="build/ipanon_${VERSION}_linux_amd64/ipanon"
+          "$bin" --version
+          sh tests/cli_test.sh "$bin" examples/access.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: publish GitHub release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Verify checksums
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v ver="$version" '
+            $0 ~ "^## \\[" ver "\\]" { found = 1; next }
+            /^## \[/ { if (found) exit }
+            /^\[[^]]+\]: / { if (found) exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          test -s notes.md || echo "See CHANGELOG.md." > notes.md
+          cat notes.md
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "ipanon $GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            --verify-tag
