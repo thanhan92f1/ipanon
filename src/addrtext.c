@@ -111,7 +111,6 @@ int ia_parse_v6(const char *s, size_t n, uint8_t out[16])
             }
             groups[ng++] = ((unsigned)q[0] << 8) | q[1];
             groups[ng++] = ((unsigned)q[2] << 8) | q[3];
-            i = n;
             break;
         }
         if (digits > 4 || ng >= 8) {
@@ -144,23 +143,19 @@ int ia_parse_v6(const char *s, size_t n, uint8_t out[16])
         return 0; /* "::" must stand for at least one zero group */
     }
 
-    memset(out, 0, 16);
-    if (gap < 0) {
+    {
+        /* Groups before "::" go to the front, groups after it to the back. */
+        unsigned full[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        unsigned head = gap < 0 ? ng : (unsigned)gap;
+        for (k = 0; k < ng && k < 8; k++) {
+            unsigned pos = k < head ? k : k + (8 - ng);
+            if (pos < 8) {
+                full[pos] = groups[k];
+            }
+        }
         for (k = 0; k < 8; k++) {
-            out[2 * k] = (uint8_t)(groups[k] >> 8);
-            out[2 * k + 1] = (uint8_t)groups[k];
-        }
-    } else {
-        unsigned head = (unsigned)gap;
-        unsigned tail = ng - head;
-        for (k = 0; k < head; k++) {
-            out[2 * k] = (uint8_t)(groups[k] >> 8);
-            out[2 * k + 1] = (uint8_t)groups[k];
-        }
-        for (k = 0; k < tail; k++) {
-            unsigned pos = 8 - tail + k;
-            out[2 * pos] = (uint8_t)(groups[head + k] >> 8);
-            out[2 * pos + 1] = (uint8_t)groups[head + k];
+            out[2 * k] = (uint8_t)(full[k] >> 8);
+            out[2 * k + 1] = (uint8_t)(full[k] & 0xFFu);
         }
     }
     return 1;
