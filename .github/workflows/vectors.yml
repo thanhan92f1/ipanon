@@ -1,0 +1,107 @@
+name: Reference vectors
+
+# Cross-checks ipanon against the sample files shipped with the original
+# Crypto-PAn 1.0 reference implementation (J. Fan, J. Xu, Georgia Tech):
+# sample_trace_raw and sample_trace_sanitized, produced by sample.cpp with
+# its built-in sample key. Only the sample data is downloaded, never code.
+# The files are fetched here instead of being committed because their
+# licence is not stated.
+
+on:
+  push:
+    branches: [main, "wip/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reference-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the sample files from every known source
+        run: |
+          set -u
+          mkdir -p ref
+          ok=0
+          # 1. The original distribution (author's site). Often unreachable.
+          for url in \
+            https://www.cc.gatech.edu/computing/Telecomm/projects/cryptopan/Crypto-PAn.1.0.tar.gz \
+            http://www.cc.gatech.edu/computing/Telecomm/projects/cryptopan/Crypto-PAn.1.0.tar.gz; do
+            if curl -sSfL --max-time 30 -o ref/orig.tar.gz "$url" && tar -tzf ref/orig.tar.gz > ref/orig.list 2>/dev/null; then
+              raw=$(grep -E 'sample_trace_raw' ref/orig.list | head -1)
+              san=$(grep -E 'sample_trace_sanitized' ref/orig.list | head -1)
+              if [ -n "$raw" ] && [ -n "$san" ]; then
+                mkdir -p ref/original
+                tar -xzf ref/orig.tar.gz -O "$raw" > ref/original/raw
+                tar -xzf ref/orig.tar.gz -O "$san" > ref/original/sanitized
+                echo "original: $url"; ok=$((ok + 1)); break
+              fi
+            fi
+            echo "original distribution not available at $url"
+          done
+          # 2. Copies of the reference distribution kept in public repositories
+          #    (pinned to fixed commits).
+          fetch() {
+            name=$1 raw=$2 san=$3
+            mkdir -p "ref/$name"
+            if curl -sSfL --max-time 30 -o "ref/$name/raw" "$raw" &&
+               curl -sSfL --max-time 30 -o "ref/$name/sanitized" "$san"; then
+              echo "$name: ok"; ok=$((ok + 1))
+            else
+              echo "$name: download failed"; rm -rf "ref/$name"
+            fi
+          }
+          fetch certtools-cryptopanlib \
+            https://raw.githubusercontent.com/certtools/cryptopanlib/f2872d52da5846be8e62f5fbe4509ee3890a7931/sample_trace_raw.dat \
+            https://raw.githubusercontent.com/certtools/cryptopanlib/f2872d52da5846be8e62f5fbe4509ee3890a7931/sample_trace_sanitized.dat
+          fetch cesnet-ipfixcol \
+            https://raw.githubusercontent.com/CESNET/ipfixcol/0df144c5b046fec3f31c8e98bc8f12317f940396/base/src/intermediate/anonymization/Crypto-PAn/sample_trace_raw.dat \
+            https://raw.githubusercontent.com/CESNET/ipfixcol/0df144c5b046fec3f31c8e98bc8f12317f940396/base/src/intermediate/anonymization/Crypto-PAn/sample_trace_sanitized.dat
+          [ "$ok" -gt 0 ] || { echo "no source available"; exit 1; }
+          echo "sources: $ok"
+          sha256sum ref/*/raw ref/*/sanitized | sort
+      - name: Check that all sources agree
+        run: |
+          set -eu
+          for f in raw sanitized; do
+            n=$(sha256sum ref/*/"$f" | awk '{print $1}' | sort -u | wc -l)
+            echo "$f: $n distinct version(s)"
+            [ "$n" -eq 1 ] || { echo "sources disagree on $f"; exit 1; }
+          done
+      - name: Extract address pairs
+        run: |
+          set -eu
+          src=$(ls -d ref/*/ | head -1)
+          python3 - "$src/raw" "$src/sanitized" > pairs.txt <<'PY'
+          import re, sys
+          ipv4 = re.compile(r'(?<![\d.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?![\d.])')
+          raw = open(sys.argv[1], encoding='latin-1').read().splitlines()
+          san = open(sys.argv[2], encoding='latin-1').read().splitlines()
+          if len(raw) != len(san):
+              sys.exit(f"line counts differ: {len(raw)} vs {len(san)}")
+          seen, total = {}, 0
+          for n, (a, b) in enumerate(zip(raw, san), 1):
+              x, y = ipv4.findall(a), ipv4.findall(b)
+              if len(x) != len(y):
+                  sys.exit(f"line {n}: {len(x)} vs {len(y)} addresses")
+              for p, q in zip(x, y):
+                  total += 1
+                  if seen.setdefault(p, q) != q:
+                      sys.exit(f"{p} maps to both {seen[p]} and {q}")
+          if not seen:
+              sys.exit("no addresses found")
+          for p in sorted(seen):
+              print(p, seen[p])
+          print(f"{len(raw)} lines, {total} addresses, {len(seen)} distinct pairs", file=sys.stderr)
+          PY
+          head -5 pairs.txt
+          wc -l pairs.txt
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DIPANON_WERROR=ON
+          cmake --build build -j --target test_core
+      - name: Compare with ipanon and the hard-coded vectors
+        run: IPANON_VECTORS=pairs.txt ./build/test_core | tee -a "$GITHUB_STEP_SUMMARY"

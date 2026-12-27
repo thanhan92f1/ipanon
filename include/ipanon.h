@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define IPANON_VERSION "0.1.0"
+#define IPANON_VERSION "0.1.1"
 
 /* Size of a Crypto-PAn key: 16 bytes of AES key followed by 16 bytes that
  * are encrypted to produce the padding block. */

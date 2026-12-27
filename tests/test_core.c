@@ -221,6 +221,65 @@ static void test_reference_vectors(void)
     ipanon_wipe(&ctx);
 }
 
+/*
+ * Optional cross-check against the sample files of the reference
+ * implementation. When IPANON_VECTORS names a file of "RAW ANONYMIZED"
+ * lines (extracted in CI from sample_trace_raw/sample_trace_sanitized),
+ * every line must match ipanon_v4() with ref_key, and every pair hard-coded
+ * above must occur in the file.
+ */
+static void test_reference_file(void)
+{
+    const char *path = getenv("IPANON_VECTORS");
+    unsigned char found[sizeof ref_pairs / sizeof ref_pairs[0]];
+    char raw[32], want[32];
+    ipanon_ctx ctx;
+    FILE *fp;
+    size_t i, lines = 0, mismatches = 0, present = 0;
+
+    if (path == NULL || path[0] == '\0') {
+        printf("IPANON_VECTORS not set, skipping the reference file check\n");
+        return;
+    }
+    fp = fopen(path, "r");
+    CHECK(fp != NULL);
+    if (fp == NULL) {
+        return;
+    }
+    memset(found, 0, sizeof found);
+    ipanon_init(&ctx, ref_key);
+    while (fscanf(fp, "%31s %31s", raw, want) == 2) {
+        char got[16];
+        format_v4(ipanon_v4(&ctx, parse_v4(raw)), got, sizeof got);
+        lines++;
+        if (strcmp(got, want) != 0) {
+            fprintf(stderr, "reference file: %s -> %s, want %s\n", raw, got, want);
+            mismatches++;
+        }
+        for (i = 0; i < sizeof ref_pairs / sizeof ref_pairs[0]; i++) {
+            if (strcmp(raw, ref_pairs[i][0]) == 0 && strcmp(want, ref_pairs[i][1]) == 0) {
+                found[i] = 1;
+            }
+        }
+    }
+    fclose(fp);
+    ipanon_wipe(&ctx);
+    for (i = 0; i < sizeof ref_pairs / sizeof ref_pairs[0]; i++) {
+        if (found[i]) {
+            present++;
+        } else {
+            fprintf(stderr, "hard-coded pair %s -> %s not in the reference file\n",
+                    ref_pairs[i][0], ref_pairs[i][1]);
+        }
+    }
+    printf("reference file: %u pairs checked, %u mismatches; %u of %u hard-coded pairs present\n",
+           (unsigned)lines, (unsigned)mismatches, (unsigned)present,
+           (unsigned)(sizeof ref_pairs / sizeof ref_pairs[0]));
+    CHECK(lines > 0);
+    CHECK(mismatches == 0);
+    CHECK(present == sizeof ref_pairs / sizeof ref_pairs[0]);
+}
+
 /* ---- properties --------------------------------------------------------- */
 
 static void random_key(uint8_t key[32])
@@ -431,6 +490,7 @@ int main(void)
     test_sbox();
     test_aes();
     test_reference_vectors();
+    test_reference_file();
 
     random_key(key);
     ipanon_init(&ctx, key);
